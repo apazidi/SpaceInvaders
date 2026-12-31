@@ -88,7 +88,7 @@ const Knit = (() => {
     0:[14,17,17,17,17,17,14],1:[4,12,4,4,4,4,14],2:[14,17,1,2,4,8,31],
     3:[30,1,1,14,1,1,30],4:[2,6,10,18,31,2,2],5:[31,16,16,30,1,1,30],
     6:[14,16,16,30,17,17,14],7:[31,1,2,4,8,8,8],8:[14,17,17,14,17,17,14],9:[14,17,17,15,1,1,14],
-    '!':[4,4,4,4,4,0,4],'+':[0,4,4,31,4,4,0],'-':[0,0,0,31,0,0,0],
+    '/':[1,1,2,4,8,16,16],'!':[4,4,4,4,4,0,4],'+':[0,4,4,31,4,4,0],'-':[0,0,0,31,0,0,0],
     '?':[14,17,1,2,4,0,4],' ':[0,0,0,0,0,0,0]
   };
   for(const [ru,en] of Object.entries({А:'A',В:'B',Е:'E',К:'K',М:'M',Н:'H',О:'O',Р:'P',С:'C',Т:'T',Х:'X'})) letters[ru]=letters[en];
@@ -136,7 +136,35 @@ const Knit = (() => {
     'wuuww.ttwobbwtt','wuguwtttwbbbwtt','wuugwtttwwwwttt','.wuuwwppttttttt','..wwwwtttttttbb',
     '.wuguw.tttttttt','.wuuw...wwwwwww','..ww....ttttttt','........tt..tt.','.......tt..tt..'
   ]));
+  const scarf=chart(['wwrrwwrrw','.rrwwrrww','......rr.','......ww.','......rr.']);
+  const snowman=chart([
+    '..........ooo..........',
+    '.........owwwo.........',
+    '..........www..........',
+    '........evvvvve........',
+    '.......evttvvtve.......',
+    '......evvvtwtvvve......',
+    '......evtwtttwtve......',
+    '.....fffffffffffff.....',
+    '.....wwwwwwwwwwwww.....',
+    '......uwwwwwwwwwu......',
+    '.....uwwwbbwwbbwwu.....',
+    '.....uwwwbbwwbbwwu.....',
+    '.....uwppwwgggaapp.....',
+    '......uwbwwwwwwbu......',
+    '.......uwwbbbbwu.......',
+    '..a...rrgggrrrgggr..a..',
+    'aaa...drrgggrrrggd..aaa',
+    '..aa..uwwwwwrrrwwu.aa..',
+    '....auwwwwbwgggwwwua...',
+    '....uwwwwwwwrrrwwwwu...',
+    '....uwwwwwbwgggwwwwu...',
+    '....uwwwwwwwrrrwwwwu...',
+    '.....uwwwwbwwwwwwwu....',
+    '......uwwwwwwwwwwu.....',
+    '.......uuuuuuuuuu......'
+  ]);
   const bullet=chart(['.o.','.g.','.h.','.g.','gag','.g.']);
   const comet=chart(['.u.u.','..n..','.unu.','uwuwu','.uwu.','..u..']);
-  return {chart, lay, word, snow, star, diamond, heart, tree, gift, moths, boss, bullet, comet, rgb, make};
+  return {chart, lay, word, snow, star, diamond, heart, tree, gift, moths, boss, snowman, scarf, bullet, comet, rgb, make};
 })();

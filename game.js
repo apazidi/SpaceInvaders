@@ -2,7 +2,7 @@
 (() => {
 const $ = id=>document.getElementById(id);
 const main=document.querySelector('main'), field=$('field'), ctx=field.getContext('2d');
-const {make,lay,word,chart,snow,star,diamond,heart,tree,gift,moths,boss,bullet,comet,rgb}=Knit;
+const {make,lay,word,chart,snow,star,diamond,heart,tree,gift,moths,boss,snowman,scarf,bullet,comet,rgb}=Knit;
 const touch=matchMedia('(pointer: coarse)').matches;
 const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -129,7 +129,7 @@ const instruction=touch?'Веди ёлку пальцем':'Веди ёлку м
 function ui(){
   const entry=mode==='home',playing=mode==='play',paused=mode==='pause',help=mode==='help';
   const end=mode==='won'||mode==='lost';
-  const label=paused?'ПРОДОЛЖИТЬ':end?'ЕЩЁ РАЗ':'ИГРАТЬ';
+  const label=paused?'ПРОДОЛЖИТЬ':mode==='lost'?'ПОВТОРИТЬ':end?'ЕЩЁ РАЗ':'ИГРАТЬ';
   const y=entry?(H>920?.798:.816):help?.846:.774;
   $('play').hidden=playing;
   if(!playing){
@@ -143,10 +143,11 @@ function ui(){
   setButton('r',control(playing?'pause':entry?'?':'close'),playing?'Пауза':entry?'Как играть':paused?'Продолжить':'В начало');
   const hint=$('hint'),tip=$('tip');
   hint.style.fontSize=H>920?'31px':'25px'; tip.style.fontSize=H>920?'28px':'23px';
-  hint.textContent=entry?instruction:paused?instruction:help?'Спаси свитер от космомоли!':end?'Рекорд · '+best:'';
+  const progress=world?'Уровень '+world.wave+' из '+levels.length+' · '+world.level.name.toLowerCase():'';
+  hint.textContent=entry?instruction:paused||mode==='lost'?progress:help?'Спаси свитер от космомоли!':end?'Рекорд · '+best:'';
   hint.style.top=H*(entry?(H>920?.901:.922):help?.198:.612)+'px';
   tip.style.top=H*(entry?(H>920?.949:.973):help?.955:.667)+'px';
-  tip.textContent=entry?(best?'Рекорд · '+best:'Ёлка стреляет сама'):help?(touch?'':'Пробел — пауза'):paused?'Ёлка стреляет сама':mode==='won'?'С Новым годом!':'';
+  tip.textContent=entry?(best?'Рекорд · '+best:'Ёлка стреляет сама'):help?(touch?'':'Пробел — пауза'):paused?instruction:mode==='lost'?'Рекорд · '+best:mode==='won'?'С Новым годом!':'';
 }
 function state(next){
   mode=next;pressed.clear();pointer=null;
@@ -197,7 +198,7 @@ function helpScreen(){
     [tree,instruction,'Иголки летят сами'],
     [moths[0][0],'Не подпускай моль к ёлке','Уворачивайся от льдинок'],
     [gift,'Лови подарки','Они дают тройной выстрел'],
-    [boss,'Выдержи три волны','И победи королеву моли']
+    [snowman,'Пройди 8 уровней','Победи снеговика и королеву']
   ];
   lines.forEach(([artwork,a,b],i)=>{
     const y=H*(.313+.14*i);
@@ -213,29 +214,80 @@ function caption(s,x,y,size=24,align='center',fill='#fff1d2'){
 // Positions are in a 640-unit wide field. Vertical speeds scale with height so
 // a falling ice crystal takes about the same time on a phone as on a laptop.
 const heroY=()=>H-76-Math.max(0,H-720)*.134;
+// One life is restored per level, even if it contains several formations.
+const levels=[
+  {name:'ПЕРВЫЙ СНЕГ', packs:['snow'], interval:1.32, speed:178, fall:4.4},
+  {name:'ГИРЛЯНДА', packs:['lights'], interval:1.12, speed:200, fall:5},
+  {name:'ЁЛОЧКИ', packs:['fir','forest'], interval:1.05, speed:213, fall:5.6},
+  {name:'СНЕГОВИК', packs:['snowman'], hp:42},
+  {name:'ВЕНОК', packs:['wreath','lights'], interval:.98, speed:224, fall:5.9},
+  {name:'МЕТЕЛЬ', packs:['blizzard','forest'], interval:.94, speed:232, fall:6.4},
+  {name:'КУРАНТЫ', packs:['clock','blizzard','wreath'], interval:.91, speed:244, fall:6.8},
+  {name:'КОРОЛЕВА МОЛИ', packs:['queen'], hp:58}
+];
 function start(){
   enableAudio();fx('tap');
-  world={time:0,wave:0,score:0,lives:3,invuln:0,boost:0,cool:0,hero:320,target:320,
-    chain:0,streak:0,particles:[],labels:[],enemies:[],loot:[],foes:[],shots:[],drop:0};
-  state('play');nextWave();
+  const retry=mode==='lost';
+  const wave=retry?world.wave:1,score=retry?world.checkpoint:0;
+  world={time:0,score,lives:3,invuln:0,boost:0,hero:320,target:320,
+    chain:0,streak:0,particles:[],labels:[],loot:[]};
+  beginLevel(wave);
+  state('play');
 }
-function nextWave(){
+function beginLevel(wave){
   const w=world;
-  w.wave++;w.waveTime=0;w.drop=0;w.enemies=[];w.foes=[];w.shots=[];w.breakTime=0;
-  w.incoming=1.8;w.intro=1.45;w.cool=.15;w.trigger=0;
-  if(w.wave===4){
-    w.enemies.push({kind:4,idx:0,x:320,y:H*.24,hp:35,max:35,flash:0});
+  w.wave=wave;w.level=levels[wave-1];w.checkpoint=w.score;
+  w.loot=[];w.labels=[];
+  beginPack(0);
+}
+function beginPack(pack){
+  const w=world,level=w.level;
+  w.pack=pack;w.shape=level.packs[pack];w.waveTime=0;w.drop=0;
+  w.enemies=[];w.foes=[];w.shots=[];w.warning=null;w.breakTime=0;
+  w.incoming=1.95;w.intro=pack?.87:1.36;w.cool=pack?.3:.67;w.trigger=0;
+  const add=(x,y,row,col,extra={})=>{
+    const idx=w.enemies.length;
+    const armored=w.wave>=3&&(idx+pack)%(w.wave>=6?3:5)===0;
+    w.enemies.push({idx,kind:[0,2,1,3][(row+w.wave-1+pack)%4],row,col,
+      x,y,baseX:x,baseY:y,hp:armored?2:1,flash:0,...extra});
+  };
+  if(level.hp){
+    add(320,H*.26,0,0,{kind:4,hp:level.hp});
+  }else if(w.shape==='wreath'||w.shape==='clock'){
+    // Two rings spin in opposite directions. The clock has a revolving hand.
+    const clockFace=w.shape==='clock';
+    const ring=(count,radius,turn)=>{
+      for(let i=0;i<count;i++)add(320,H*.355,i%4,i,{
+        phase:i*2*Math.PI/count-Math.PI/2,radius,turn
+      });
+    };
+    ring(clockFace?12:14,1,clockFace?0:.43);
+    if(clockFace){
+      for(const radius of [.38,.69])add(320,H*.355,1,0,{phase:-Math.PI/2,radius,turn:1.2});
+    }else ring(6,.49,-.75);
+    add(320,H*.355,3,0,{phase:0,radius:0,turn:0,hp:2});
   }else{
-    const rows=[0,3,4,4][w.wave],cols=w.wave===3?6:5;
-    for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
-      const x=320+(j-(cols-1)/2)*(cols===6?88:103);
-      const y=H*(.175+i*.102);
-      w.enemies.push({kind:[0,2,1,3][(i+w.wave-1)%4],idx:i*cols+j,
-        x,y,baseX:x,baseY:y,row:i,col:j,hp:1,flash:0});
+    const rows={
+      snow:     [5,5,5],
+      lights:   [6,5,6,5],
+      fir:      [1,3,5,7,1],
+      forest:   [1,2,3,1],
+      blizzard: [6,6,6,6]
+    }[w.shape];
+    const twins=w.shape==='forest';
+    const spacing=twins||w.shape==='fir'?78:w.shape==='snow'?103:88;
+    for(const center of twins?[184,456]:[320]){
+      rows.forEach((count,row)=>{
+        for(let col=0;col<count;col++){
+          const x=center+(col-(count-1)/2)*spacing;
+          add(x,H*(.176+row*.096),row,col);
+        }
+      });
     }
   }
+  march(0);
   w.count=w.enemies.length;
-  $('live').textContent=w.wave===4?'Королева моли':'Волна '+w.wave;
+  $('live').textContent=pack?'Волна '+(pack+1)+' из '+level.packs.length:'Уровень '+w.wave+' из '+levels.length+'. '+level.name;
 }
 function award(pts){
   world.score+=pts;
@@ -254,56 +306,87 @@ function message(x,y,s,gold=false){
 }
 function hurt(){
   const w=world;if(w.invuln>0)return;
-  w.lives--;w.chain=0;w.streak=0;w.boost=0;w.invuln=1.7;
+  w.lives--;w.chain=0;w.streak=0;w.boost=Math.max(0,w.boost-2.5);w.invuln=1.85;
   burst(w.hero,heroY(),'v',22);fx('hit');
   if(w.lives===0){w.finish=.78;w.foes=[];w.shots=[]}
 }
-function ice(x,y,vx,vy){
-  world.foes.push({x,y,vx,vy:vy*H/720});
+function ice(x,y,vx,vy,flake=false){
+  world.foes.push({x,y,vx,vy:vy*H/720,flake});
 }
 function attack(){
-  const w=world,queen=w.wave===4;
+  const w=world,level=w.level;
   const e=w.enemies[w.trigger%w.enemies.length];
   w.trigger++;
   const aim=clamp((w.hero-e.x)*.45,-132,132);
-  if(queen){
-    const enraged=e.hp<16;
-    w.incoming=enraged?1.18:1.38;
-    const direction=w.trigger%2===0?aim*.7:0;
-    for(let i=-1;i<=1;i++)ice(e.x+i*33,e.y+54,direction+i*109,238+(enraged?38:0));
-    if(enraged&&w.trigger%2===1) {
-      ice(e.x-66,e.y+32,-191,212);ice(e.x+66,e.y+32,191,212);
+  if(level.hp){
+    const queen=w.shape==='queen',enraged=e.hp<=level.hp/2;
+    w.incoming=(queen?1.56:1.86)-(enraged?.16:0);
+    if(w.trigger%(queen?4:3)===0){
+      // Mark the lanes on the sweater before dropping a curtain of snow.
+      const opening=queen?2:3;
+      const gap=Math.floor(Math.random()*(9-opening));
+      const lanes=Array.from({length:8},(_,i)=>40+i*80).filter((x,i)=>i<gap||i>=gap+opening);
+      w.warning={lanes,delay:.9};
+    }else if(queen){
+      const direction=w.trigger%2===0?aim*.7:0;
+      for(let i=-1;i<=1;i++)ice(e.x+i*33,e.y+54,direction+i*109,enraged?266:231);
+      if(enraged&&w.trigger%2===1){
+        ice(e.x-66,e.y+32,-191,212);ice(e.x+66,e.y+32,191,212);
+      }
+    }else{
+      for(const side of [-1,1])ice(e.x+side*38,e.y+44,aim+side*64,212);
+      if(enraged&&w.trigger%2===0)ice(e.x,e.y+61,aim,228);
     }
   }else{
-    w.incoming=[0,1.32,1.02,.84][w.wave]*(.87+Math.random()*.26);
-    const pick=w.enemies[Math.floor(Math.random()*w.enemies.length)];
-    const a=w.enemies.filter(m=>m.col===pick.col).at(-1);
+    w.incoming=level.interval*(.87+Math.random()*.26);
+    const a=w.enemies[Math.floor(Math.random()*w.enemies.length)];
     const drift=w.trigger%3===0?clamp((w.hero-a.x)*.54,-120,120):0;
-    ice(a.x,a.y+21,drift,150+w.wave*33);
-    if(w.wave===3&&w.trigger%3===1&&e!==a)ice(e.x,e.y+23,aim,221);
+    ice(a.x,a.y+21,drift,level.speed);
+    if(w.wave>=5&&w.trigger%3===1&&e!==a)ice(e.x,e.y+23,aim,level.speed*.88);
   }
 }
 function march(dt){
   const w=world,t=w.waveTime;
-  w.drop+=dt*(H/720)*[0,4.4,6.1,7.5,0][w.wave];
-  const drift=54*Math.sin(t*.95);
+  if(!w.level.hp)w.drop+=dt*(H/720)*w.level.fall;
   for(const e of w.enemies){
     e.flash=Math.max(0,e.flash-dt);
-    if(e.kind===4){
-      e.x=320+192*Math.sin(t*.94)+25*Math.sin(t*2.3);
-      e.y=H*(.244+.043*Math.sin(t*1.7));
-      continue;
-    }
     const tilt=e.row*.6;
-    e.x=e.baseX+drift;
-    e.y=e.baseY+w.drop+5*Math.sin(1.9*t+tilt+e.col*.35);
-    if(w.wave===2)e.x=e.baseX+60*Math.sin(t*1.35+tilt);
-    if(w.wave===3){
-      e.x=e.baseX+49*Math.sin(t*1.63+tilt);
-      e.y+=13*Math.sin(t*2.4+e.col*.95);
+    e.y=e.baseY+w.drop;
+    switch(w.shape){
+      case 'snowman':
+        e.x=320+184*Math.sin(t*.68);
+        e.y=H*(.27+.025*Math.cos(t*3.08));
+        continue;
+      case 'queen':
+        e.x=320+192*Math.sin(t*.94)+25*Math.sin(t*2.3);
+        e.y=H*(.258+.043*Math.sin(t*1.7));
+        continue;
+      case 'clock':
+      case 'wreath': {
+        const angle=e.phase+e.turn*t;
+        e.x=320+43*Math.sin(t*.88)+e.radius*220*Math.cos(angle);
+        e.y+=H*.203*e.radius*Math.sin(angle);
+        break;
+      }
+      case 'lights':
+        e.x=e.baseX+52*Math.sin(t*1.33+tilt);
+        e.y+=H*.024*Math.sin(t*2.2+e.baseX*.016);
+        break;
+      case 'fir':
+      case 'forest':
+        e.x=e.baseX+44*Math.sin(t*1.38);
+        e.y+=H*.023*Math.sin(t*1.84+(e.baseX<320&&w.shape==='forest'?Math.PI:0));
+        break;
+      case 'blizzard':
+        e.x=e.baseX+56*Math.sin(t*1.76)*(e.row%2?1:-1);
+        e.y+=H*.018*Math.cos(t*2.22+e.col*.75);
+        break;
+      default:
+        e.x=e.baseX+54*Math.sin(t*.95);
+        e.y+=5*Math.sin(1.9*t+tilt+e.col*.35);
     }
-    if(e.y>heroY()-43){
-      if(w.invuln<=0){w.drop-=H*.12;burst(e.x,e.y,'g');hurt()}
+    if(e.y>heroY()-43&&w.invuln<=0){
+      w.drop-=H*.12;burst(e.x,e.y,'g');hurt();
     }
   }
 }
@@ -311,8 +394,11 @@ function hit(e){
   const w=world;
   if(--e.hp>0){
     e.flash=.075;fx('pop');award(10);
-    burst(e.x+(Math.random()-.5)*110,e.y+35,'t',5);
-    if(e.hp===28||e.hp===13)w.loot.push({x:e.x,y:e.y+15});
+    if(e.kind===4){
+      burst(e.x+(Math.random()-.5)*110,e.y+35,'t',5);
+      if(e.hp===Math.floor(w.level.hp*.80)||e.hp===Math.floor(w.level.hp*.37))
+        w.loot.push({x:e.x,y:e.y+15});
+    }else burst(e.x,e.y+15,'r',8);
     return;
   }
   e.dead=true;fx('pop');burst(e.x,e.y,['w','u','g','t','h'][e.kind],e.kind===4?75:15);
@@ -353,15 +439,21 @@ function update(dt){
   if(w.breakTime>0){
     w.breakTime-=dt;
     if(w.breakTime<=0){
-      if(w.wave===4){award(w.lives*200);fx('victory');state('won')}
-      else nextWave();
+      if(w.pack+1<w.level.packs.length)beginPack(w.pack+1);
+      else if(w.wave<levels.length)beginLevel(w.wave+1);
+      else {award(w.lives*200);fx('victory');state('won')}
     }
     return;
   }
   w.waveTime+=dt;
   march(dt);
   if(w.finish>0)return;
-  w.incoming-=dt;w.cool-=dt;w.boost=Math.max(0,w.boost-dt);
+  w.incoming-=dt;w.cool-=dt;
+  if(w.waveTime>.65)w.boost=Math.max(0,w.boost-dt);
+  if(w.warning&&(w.warning.delay-=dt)<=0){
+    for(const x of w.warning.lanes)ice(x,83,0,w.shape==='queen'?280:227,true);
+    w.warning=null;fx('swoop');
+  }
   if(w.incoming<=0&&w.enemies.length)attack();
   if(w.cool<=0) {
     fx('fire');w.cool=w.boost>0?.195:.255;
@@ -371,8 +463,8 @@ function update(dt){
     s.y-=dt*650*H/720;s.x+=dt*s.vx;
     for(const e of w.enemies){
       if(e.dead)continue;
-      const big=e.kind===4;
-      if(Math.abs(s.y-e.y)<(big?53:26)&&Math.abs(s.x-e.x)<(big?76:30)){
+      const big=e.kind===4,man=w.shape==='snowman';
+      if(Math.abs(s.y-e.y)<(man?65:big?53:26)&&Math.abs(s.x-e.x)<(man?49:big?76:30)){
         s.dead=true;hit(e);break;
       }
     }
@@ -380,8 +472,10 @@ function update(dt){
   w.shots=w.shots.filter(s=>!s.dead&&s.y>54&&s.x>0&&s.x<640);
   w.enemies=removeDead(w.enemies);
   if(!w.enemies.length){
-    w.foes=[];w.shots=[];w.breakTime=w.wave===4?1.05:1.65;
-    if(w.wave!==4&&w.lives<3){
+    w.foes=[];w.shots=[];w.warning=null;
+    const cleared=w.pack+1===w.level.packs.length;
+    w.breakTime=cleared?1.6:.82;
+    if(cleared&&w.wave<levels.length&&w.lives<3){
       w.lives++;
       message(320,H*.55,'+1 жизнь',true);
     }
@@ -412,24 +506,37 @@ function paintGame(){
   const w=world,py=heroY(),t=w.time;
   if(!quiet)sceneSnow(t);
   number(w.score,104,25,28,33,6);
-  const isBoss=w.wave===4;
-  text(isBoss?'БОСС':'ВОЛНА '+w.wave,320,25,isBoss?111:166,26,'g');
+  const isBoss=!!w.level.hp;
+  text('УРОВЕНЬ '+w.wave+'/'+levels.length,320,25,222,24,'g');
   for(let i=0;i<3;i++){
     ctx.globalAlpha=i<w.lives?1:.22;art(heart,504+i*44,25,34);
   }
   ctx.globalAlpha=1;
   for(let i=0;i<50;i++){
-    const yellow=isBoss&&i<Math.ceil(50*(w.enemies[0]?.hp||0)/35);
+    const yellow=isBoss&&i<Math.ceil(50*(w.enemies[0]?.hp||0)/w.level.hp);
     ctx.globalAlpha=yellow?.98:.48;
     art(yellow?star:diamond,26+12*i,58,yellow?14:8);
   }
   ctx.globalAlpha=1;
+  if(w.warning){
+    ctx.globalAlpha=quiet?1:.74+.26*Math.cos(w.warning.delay*15);
+    for(const x of w.warning.lanes){
+      art(snow,x,85,32);
+      for(let y=121;y<py;y+=35)art(diamond,x,y,8);
+    }
+    ctx.globalAlpha=1;
+  }
   for(const e of w.enemies){
     const big=e.kind===4;
     const frame=((Math.floor(t*(1.8+.35*w.wave))+e.idx)%2);
     if(e.flash>0)ctx.globalAlpha=.54;
-    if(big)art(boss,e.x,e.y,183+8*Math.sin(t*8),124);
-    else art(moths[e.kind][frame],e.x,e.y,w.wave===3?67:72);
+    if(w.shape==='snowman')art(snowman,e.x,e.y,136);
+    else if(big)art(boss,e.x,e.y,183+8*Math.sin(t*8),124);
+    else{
+      const size=e.radius!==undefined?60:w.wave===1?72:66;
+      art(moths[e.kind][frame],e.x,e.y,size);
+      if(e.hp>1)art(scarf,e.x,e.y+size*.24,size*.62);
+    }
     ctx.globalAlpha=1;
   }
   for(const s of w.shots) {
@@ -438,7 +545,9 @@ function paintGame(){
   }
   for(const a of w.foes){
     ctx.save();ctx.translate(a.x,a.y);ctx.rotate(-Math.atan2(a.vx,a.vy));
-    art(comet,0,0,26,34);ctx.restore();
+    if(a.flake)art(snow,0,0,33);
+    else art(comet,0,0,26,34);
+    ctx.restore();
   }
   for(const p of w.loot){
     shine(p.x,p.y,40,.5);art(gift,p.x,p.y,44);
@@ -470,11 +579,14 @@ function paintGame(){
     caption(label.s,label.x,label.y,24,'center',label.gold?'#ffdb61':'#fff5dc');
   }
   ctx.globalAlpha=1;
-  if(w.intro>.08||w.breakTime>.08){
+  const between=w.pack+1<w.level.packs.length;
+  if(w.intro>.08||(w.breakTime>.08&&!between)){
     const before=w.intro>0;
-    const line=before?(isBoss?'КОРОЛЕВА МОЛИ':'ВОЛНА '+w.wave):(isBoss?'УРА!':'ГОТОВО!');
+    const heading=w.pack?'ВОЛНА '+(w.pack+1)+'/'+w.level.packs.length:w.level.name;
+    const line=before?heading:w.wave===levels.length?'УРА!':'ГОТОВО!';
     ctx.globalAlpha=clamp((before?w.intro:w.breakTime)*2,0,1);
-    text(line,320,H*.636,line.length*35,42,'w');
+    text(line,320,H*.674,line.length*35,42,'w');
+    if(before&&w.wave===3&&!w.pack)caption('Видишь шарф? Попади дважды!',320,H*.752,24);
     ctx.globalAlpha=1;
   }
 }
@@ -487,7 +599,8 @@ function results(){
   const x=320,y=H*.362;
   if(pause||won){
     shine(x,y-65,42,.5);art(tree,x,y,H>960?128:100);
-  }else art(boss,x,y,188);
+  }else if(w.shape==='snowman')art(snowman,x,y,111);
+  else art(boss,x,y,188);
   for(const side of [-1,1]){
     art(snow,x+side*197,y,67);art(star,x+side*126,y,24);
   }

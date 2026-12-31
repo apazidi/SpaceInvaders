@@ -48,7 +48,9 @@ async function launch(width, height, storage = {}) {
   });
   for (const file of ['knit.js','game.js']) {
     const src = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    vm.runInContext(src, sandbox, {filename: file});
+    // Expose the simulation only inside this isolated test context.
+    const hook = 'globalThis.testGame = {get world(){return world},get mode(){return mode},update,beginLevel,hit,hurt,attack};';
+    vm.runInContext(file === 'game.js' ? src.replace('function boot(){', hook + 'function boot(){') : src, sandbox, {filename: file});
   }
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof frame, 'function');
@@ -59,7 +61,7 @@ async function launch(width, height, storage = {}) {
     }
   };
   const key = code => ({code, target: main, preventDefault() {}});
-  return {dom, window, document, main, step, key};
+  return {dom, window, document, main, step, key, game: sandbox.testGame};
 }
 
 for (const [width, height] of [[360,735],[430,880],[844,390],[768,1024],[1440,850]]) {
@@ -97,7 +99,7 @@ for (const [width, height] of [[360,735],[430,880],[844,390],[768,1024],[1440,85
     main.clientWidth = height;
     main.clientHeight = width;
     window.emit('resize');
-    step(40);
+    step(75);
     assert.ok(Number(storage['nyi.score']) > 0);
     document.hidden = true;
     document.emit('visibilitychange');
@@ -110,3 +112,106 @@ for (const [width, height] of [[360,735],[430,880],[844,390],[768,1024],[1440,85
     assert.equal(second.dom.tip.textContent, 'Рекорд · ' + storage['nyi.score']);
   });
 }
+
+function clearPack(game) {
+  const w = game.world;
+  for (const e of w.enemies) {
+    while (e.hp > 0) game.hit(e);
+  }
+  game.update(1/120);
+  assert.ok(w.breakTime > 0);
+  assert.equal(w.foes.length + w.shots.length, 0);
+  assert.equal(w.warning, null);
+  for (let i = 0; w.breakTime > 0 && i < 210; i++) game.update(1/120);
+  assert.equal(w.breakTime <= 0, true);
+}
+
+test('Восемь уровней, тринадцать волн и победа только после королевы', async () => {
+  const {dom, game, step} = await launch(390, 844);
+  dom.play.onclick();
+  const packs = [1,1,2,1,2,2,3,1];
+  for (let i = 0; i < packs.length; i++) {
+    const w = game.world;
+    w.lives = 2;
+    for (let j = 0; j < packs[i]; j++) {
+      assert.equal(game.mode, 'play');
+      assert.equal(w.wave, i + 1);
+      assert.equal(w.pack, j);
+      assert.equal(w.lives, 2, 'За промежуточную волну жизнь не добавляется');
+      assert.ok(w.enemies.length);
+      step(2);
+      if (w.wave === 4 || w.wave === 8) {
+        assert.equal(w.shape, w.wave === 4 ? 'snowman' : 'queen');
+        const boss = w.enemies[0];
+        game.hit(boss);
+        assert.equal(boss.hp, w.level.hp - 1);
+        assert.ok(!boss.dead);
+      }
+      clearPack(game);
+    }
+    assert.equal(w.lives, i === 7 ? 2 : 3);
+  }
+  assert.equal(game.mode, 'won');
+  assert.equal(dom.live.textContent, 'Свитер спасён');
+  dom.play.onclick();
+  assert.equal(game.world.wave, 1);
+  assert.equal(game.world.score, 0);
+});
+
+test('Шарф поглощает одно попадание, повтор сбрасывает очки текущего уровня', async () => {
+  const {dom, game, step} = await launch(1280, 800);
+  dom.play.onclick();
+  clearPack(game);
+  clearPack(game);
+  const w = game.world;
+  const checkpoint = w.score;
+  const armored = w.enemies.find(e => e.hp === 2);
+  game.hit(armored);
+  assert.ok(!armored.dead);
+  game.hit(armored);
+  assert.equal(armored.dead, true);
+  clearPack(game);
+  assert.ok(w.score > checkpoint);
+  assert.equal(w.pack, 1);
+  w.lives = 1;
+  game.hurt();
+  step(55);
+  assert.equal(game.mode, 'lost');
+  assert.equal(dom.play['aria-label'], 'Повторить');
+  assert.match(dom.hint.textContent, /Уровень 3 из 8/);
+  dom.play.onclick();
+  const retry = game.world;
+  assert.equal(retry.wave, 3);
+  assert.equal(retry.pack, 0);
+  assert.equal(retry.score, checkpoint);
+  assert.equal(retry.lives, 3);
+  assert.equal(retry.boost + retry.shots.length + retry.foes.length, 0);
+  dom.r.onclick();
+  dom.back.onclick();
+  dom.play.onclick();
+  assert.equal(game.world.wave, 1);
+  assert.equal(game.world.score, 0);
+});
+
+test('Снежные залпы обоих боссов оставляют проход и замирают на паузе', async () => {
+  const {dom, game, step} = await launch(390, 844);
+  dom.play.onclick();
+  for (const level of [4,8]) {
+    game.beginLevel(level);
+    const w = game.world;
+    for (let i = 0; i < 4 && !w.warning; i++) game.attack();
+    const {lanes, delay} = w.warning;
+    assert.equal(lanes.length, level === 4 ? 5 : 6);
+    const open = [40,120,200,280,360,440,520,600].filter(x => !lanes.includes(x));
+    assert.ok(open.at(-1) - open[0] === (open.length - 1) * 80);
+    dom.r.onclick();
+    step(65);
+    assert.equal(w.warning.delay, delay);
+    dom.play.onclick();
+    step(46);
+    assert.ok(!w.foes.some(f => f.flake));
+    step(12);
+    assert.equal(w.warning, null);
+    assert.equal(w.foes.filter(f => f.flake).length, lanes.length);
+  }
+});
